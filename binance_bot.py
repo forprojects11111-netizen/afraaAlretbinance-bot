@@ -38,23 +38,25 @@ def parse_float_input(text):
     cleaned = text.replace("%", "").replace("−", "-").strip()
     return float(cleaned)
 
-def get_live_price(symbol):
+def get_live_ticker_data(symbol):
+    """جلب السعر الحالي ونسبة التغير خلال 24 ساعة مباشرة من بايننس لتطابق التطبيق تماماً"""
     urls = [
-        f"https://api1.binance.com/api/v3/ticker/price?symbol={symbol}",
-        f"https://api.binance.com/api/v3/ticker/price?symbol={symbol}",
-        f"https://data-api.binance.vision/api/v3/ticker/price?symbol={symbol}"
+        f"https://api1.binance.com/api/v3/ticker/24hr?symbol={symbol}",
+        f"https://api.binance.com/api/v3/ticker/24hr?symbol={symbol}",
+        f"https://data-api.binance.vision/api/v3/ticker/24hr?symbol={symbol}"
     ]
     for url in urls:
         try:
             res = requests.get(url, timeout=5)
             if res.status_code == 200:
                 data = res.json()
-                price = float(data.get('price', 0))
+                price = float(data.get('lastPrice', 0))
+                price_change_percent = float(data.get('priceChangePercent', 0))
                 if price > 0:
-                    return price
+                    return price, price_change_percent
         except Exception:
             continue
-    return 0.0
+    return 0.0, 0.0
 
 
 # --- 3. بيانات العملات الديناميكية ---
@@ -126,7 +128,7 @@ def check_telegram_updates():
                                 buy_val = temp_coin_data["buy_drop"]
                                 
                                 tracked_symbols[symbol] = {"buy_drop": buy_val, "sell_rise": sell_val}
-                                p = get_live_price(symbol)
+                                p, _ = get_live_ticker_data(symbol)
                                 base_prices[symbol] = p
                                 current_prices[symbol] = p
                                 user_states[CHAT_ID] = None
@@ -189,26 +191,17 @@ def check_telegram_updates():
                         elif data.startswith("checkprice_"):
                             symbol = data.replace("checkprice_", "")
                             if symbol in tracked_symbols:
-                                cur_p = get_live_price(symbol)
+                                cur_p, change_24h = get_live_ticker_data(symbol)
                                 current_prices[symbol] = cur_p
-                                
-                                if symbol not in base_prices or base_prices[symbol] == 0.0:
-                                    base_prices[symbol] = cur_p
-                                
-                                base_p = base_prices[symbol]
                                 conf = tracked_symbols[symbol]
                                 
-                                change_str = "0.00%"
-                                if cur_p > 0 and base_p > 0:
-                                    change = ((cur_p - base_p) / base_p) * 100
-                                    sign = "+" if change >= 0 else ""
-                                    change_str = f"`{sign}{change:.2f}%`"
+                                sign = "+" if change_24h >= 0 else ""
+                                change_str = f"`{sign}{change_24h:.2f}%`"
                                 
                                 msg = (
                                     f"🪙 **تقرير العملة اللحظي: `{symbol}`**\n\n"
                                     f"• السعر الحالي: `{cur_p}` USDT\n"
-                                    f"• سعر الأساس: `{base_p}` USDT\n"
-                                    f"• نسبة التغير اللحظية: {change_str}\n\n"
+                                    f"• التغير خلال 24 ساعة: {change_str}\n\n"
                                     f"🎯 **النسب المحددة للمراقبة:**\n"
                                     f"• تنبيه الشراء: `-{conf['buy_drop']}%`\n"
                                     f"• تنبيه البيع: `+{conf['sell_rise']}%`"
@@ -284,7 +277,7 @@ def monitor_binance_trading():
         
         for symbol in current_symbols:
             try:
-                current_price = get_live_price(symbol)
+                current_price, _ = get_live_ticker_data(symbol)
                 
                 if current_price == 0:
                     continue
